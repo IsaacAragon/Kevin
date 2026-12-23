@@ -1,8 +1,28 @@
 # Kevin
 
-Kevin lee cada solicitud de soporte, le pone prioridad, categoría y motivo, y la asigna a la persona de esa especialidad con menos casos abiertos. Todo corre en local con Docker: el modelo, el flujo y la base de datos.
+Reduce el tiempo de revisión de solicitudes de soporte y dirige la atención del equipo a los casos más importantes y críticos desde el primer momento, sin depender de internet ni pagar por APIs en la nube.
+
+Kevin lee cada solicitud, le pone prioridad, categoría y motivo, y la asigna a la persona de esa especialidad con menos casos abiertos. Todo corre en local con Docker: el modelo, el flujo y la base de datos.
 
 ![Tablero de Kevin](docs/dashboard.png)
+
+## Origen
+
+Kevin nació en el Hackday BorTex 2026 de Boreal Labs (Reto 01, Triage Ops), hecho por el equipo «Lo hice con IA». [Presentación](docs/kevin-triage-ops.pdf).
+
+El reto planteaba el caso de una consultora que recibe más de 100 solicitudes diarias: revisarlas a mano hace perder clientes críticos, y depender de IA en la nube resulta caro y se detiene cuando cae la red. La meta era armar un sistema local y automatizado para analizar, clasificar y priorizar los casos críticos al instante sin conexión a internet.
+
+<p align="left">
+  <img src="docs/boreal-labs.jpg" alt="Boreal Labs" height="64" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/hackday-bortex-2026.png" alt="Hackday BorTex 2026" height="64" />
+</p>
+
+## Autores
+
+- [Isaac Aragon](https://github.com/IsaacAragon)
+- [Enrique Solis](https://github.com/esolisdev)
+- [Joshua Vilchez](https://github.com/jvilchezDev)
 
 ## Cómo funciona
 
@@ -12,6 +32,8 @@ Kevin lee cada solicitud de soporte, le pone prioridad, categoría y motivo, y l
 4. Se asigna el caso y se crea la notificación. Todo se ve en el tablero.
 
 Si el modelo no responde, el caso entra igual y queda en «Para revisar a mano». Cuando alguien corrige un caso, las últimas correcciones entran al prompt como ejemplos.
+
+![Flujo de n8n](docs/n8n-workflow.png)
 
 ## Levantarlo
 
@@ -61,8 +83,4 @@ Es una muestra de 1 de cada 3 tickets del dataset de estrés del hackday, enviad
 | `ollama/` | Modelfile de `kevin-qwen` |
 | `db/` | Esquema y datos de prueba |
 | `web/` | Tablero (FastAPI) |
-| `docs/` | Captura, presentación y pruebas |
-
-## Origen
-
-Nació en el BorTex Hackday 2026 (Reto 01, Triage Ops), hecho por el equipo «Lo hice con IA». [Presentación](docs/kevin-triage-ops.pdf).
+| `docs/` | Capturas, logos, presentación y pruebas |
