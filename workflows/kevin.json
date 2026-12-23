@@ -1,0 +1,639 @@
+{
+  "id": "dSOKuX5JBXjU0N2W",
+  "name": "Kevin",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Nueva solicitud de soporte",
+        "formDescription": "Cuéntanos qué pasa. Te asignamos una persona del equipo.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Cliente",
+              "fieldName": "cliente",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Correo",
+              "fieldType": "email",
+              "fieldName": "correo",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Asunto",
+              "fieldName": "asunto",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Descripción",
+              "fieldType": "textarea",
+              "fieldName": "descripcion",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "kevin",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Recibimos tu solicitud. Pronto te contactamos."
+            }
+          }
+        }
+      },
+      "id": "7f738186-69a0-46b3-bba4-ec79a7b12781",
+      "name": "Formulario de solicitud",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        304
+      ],
+      "webhookId": "8375a95e-b890-43e2-ba38-2c85445c325c"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO casos (cliente, correo, asunto, descripcion) VALUES ($1, $2, $3, $4) RETURNING id, asunto, descripcion",
+        "options": {
+          "queryReplacement": "={{ [$json.cliente, $json.correo, $json.asunto, $json.descripcion] }}"
+        }
+      },
+      "id": "ccef2e37-b19b-46ab-b44c-8b9426e9148a",
+      "name": "Insertar caso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        224,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(json_agg(t), '[]'::json) AS ejemplos FROM (SELECT asunto, descripcion, prio_humana, categoria_humana FROM casos WHERE prio_humana IS NOT NULL ORDER BY corregido_en DESC NULLS LAST, id DESC LIMIT 5) t",
+        "options": {}
+      },
+      "id": "fbf8dc0b-340e-48f4-b990-85271fbd495d",
+      "name": "Correcciones recientes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        448,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Asunto: {{ $(\"Insertar caso\").item.json.asunto }}\nDescripción: {{ $(\"Insertar caso\").item.json.descripcion }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=Eres el clasificador de tickets de atención al cliente de servicios públicos en Nicaragua: energía (ENEL), agua (ENACAL), internet y telefonía, y pagos (SINPE, agentes, tarjeta). Lee el asunto y la descripción y responde solo con el JSON pedido, en español.\n\nPara la prioridad, responde estas preguntas EN ORDEN y detente en la primera que sea SÍ:\n\nP1. ¿Es publicidad, premio, sorteo, inversión, promoción o te piden datos de tarjeta?\n→ SÍ: prioridad \"bajo\", categoría \"otro\".\n\nP2. ¿Hay peligro inmediato para la vida o la salud de personas? (fuego u olor a quemado en transformador o cables, cables en el suelo, poste partido, riesgo de electrocución, personas con oxígeno en casa sin luz, centro de salud u hospital sin agua o sin luz que no puede esterilizar ni atender)\n→ Un centro de salud sin agua y luz SIEMPRE es critico.\n→ SÍ: prioridad \"critico\".\n\nP3. ¿El cliente AVISA (no pregunta) que ahora mismo NO TIENE el servicio (sin luz, sin energía, sin agua, internet o telefonía caídos, \"se fue\", corte de servicio) o que el voltaje le dañó un aparato?\n→ SÍ: prioridad \"alto\", categoría \"infraestructura\". Un corte sin peligro para personas es alto aunque dure días o no den hora de reposición.\n\nP4. ¿El cliente perdió dinero? (le cobraron doble, cargo duplicado, pagó y no se aplicó, pagó y sigue cortado, sigue vencida o en mora después de pagar, cobro de algo que no se hizo)\n→ SÍ: prioridad \"alto\", categoría \"facturacion\".\n\nP5. ¿El cliente PREGUNTA por un problema suyo de ahora? (a qué hora vuelve el servicio, si hay cuadrilla asignada, el detalle de una factura o por qué subió el monto, cómo reportar un medidor que falla)\n→ SÍ: prioridad \"normal\", categoría \"soporte\" o \"facturacion\". Preguntar por una factura que subió es normal, no alto. Si el mensaje es una PREGUNTA o dice \"Consulta\" (aunque mencione un servicio cortado) y no avisa de un corte propio ni de dinero perdido, es normal.\n\nP6. Todo lo demás: horarios u oficinas, actualizar datos o teléfono de la cuenta, descargar historial, preguntas generales sobre planes o programas, saludos.\n→ prioridad \"bajo\", categoría \"soporte\".\n\nCategoría si no la fijó la pregunta: infraestructura (cortes y daños del servicio), facturacion (pagos, cobros, facturas), soporte (consultas y trámites), seguridad (fraude o accesos indebidos), accesos (usuarios y contraseñas), reportes (reportes y datos), licencias (vencimientos), otro (spam o nada de lo anterior).\n\nReglas:\n- Escribe el JSON en este orden: primero \"resumen\", luego \"motivo\", al final \"prioridad\" y \"categoria\".\n- resumen: el problema en una oración neutral, SIN frases de insistencia (\"URGENTE\", \"Sigo esperando\", \"Reenvío\", \"Por favor ayuden\", \"??\", \"!!!\"). Esas frases nunca cambian la prioridad: un mensaje reenviado tiene la misma prioridad que el original.\n- motivo: qué pregunta (P1 a P6) fue la primera en dar SÍ, aplicada al resumen.\n- prioridad: exactamente una de critico, alto, normal, bajo (sin tildes, en masculino).\n\nEjemplos ya corregidos por el equipo:\n{{ ($(\"Correcciones recientes\").item.json.ejemplos || []).length ? $(\"Correcciones recientes\").item.json.ejemplos.map(e => (\"- \" + e.asunto + \": \" + e.descripcion + \" => prioridad \" + e.prio_humana + \", categoria \" + e.categoria_humana).replace(/[{}]/g, \"\")).join(\"\\n\") : \"(todavía no hay ejemplos)\" }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "0e75d03d-9618-4de5-bc0b-e70ba3c8eccc",
+      "name": "Clasificar con LLM",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        688,
+        304
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": "kevin-qwen:latest",
+        "options": {
+          "think": false,
+          "temperature": 0,
+          "keepAlive": "30m",
+          "numCtx": 4096,
+          "format": "json"
+        }
+      },
+      "id": "f3ced239-b99c-4bd9-a526-885091fd3aee",
+      "name": "Ollama kevin-qwen",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        672,
+        528
+      ],
+      "credentials": {
+        "ollamaApi": {
+          "id": "Gj8EV1dp50qvDIB4",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"resumen\": {\n      \"type\": \"string\",\n      \"description\": \"El problema en una oración neutral, sin frases de insistencia.\"\n    },\n    \"motivo\": {\n      \"type\": \"string\",\n      \"description\": \"Qué pregunta (P1 a P6) dio SÍ primero.\"\n    },\n    \"prioridad\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"critico\",\n        \"alto\",\n        \"normal\",\n        \"bajo\"\n      ]\n    },\n    \"categoria\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"facturacion\",\n        \"accesos\",\n        \"infraestructura\",\n        \"seguridad\",\n        \"reportes\",\n        \"soporte\",\n        \"licencias\",\n        \"otro\"\n      ]\n    }\n  },\n  \"required\": [\n    \"resumen\",\n    \"motivo\",\n    \"prioridad\",\n    \"categoria\"\n  ]\n}"
+      },
+      "id": "a30c980e-3790-4e67-9462-f4d781999979",
+      "name": "Formato de clasificación",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        848,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const PRIOS = ['critico', 'alto', 'normal', 'bajo'];\nconst CATS = ['facturacion', 'accesos', 'infraestructura', 'seguridad', 'reportes', 'soporte', 'licencias', 'otro'];\n// El modelo a veces responde con tildes o mayúsculas (\"Crítico\"): se normaliza antes de validar.\nconst norm = (v) => String(v ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toLowerCase();\n\nreturn $input.all().map((item, i) => {\n  const caso = $('Insertar caso').itemMatching(i).json;\n  const out = item.json.output ?? {};\n  const prio = norm(out.prioridad);\n  const cat = norm(out.categoria);\n  const ok = !item.json.error && PRIOS.includes(prio) && CATS.includes(cat);\n  return {\n    json: {\n      id: caso.id,\n      prio_llm: PRIOS.includes(prio) ? prio : '',\n      categoria_llm: CATS.includes(cat) ? cat : '',\n      motivo: String(out.motivo ?? item.json.error ?? '').slice(0, 1000),\n      resumen: String(out.resumen ?? '').slice(0, 1000),\n      prio_final: ok ? prio : 'normal',\n      categoria_final: ok ? cat : 'otro',\n      origen: ok ? 'llm' : 'sin_ia',\n      revisar: !ok,\n    },\n  };\n});"
+      },
+      "id": "105a7a9b-2a50-4db2-9072-963e2fc2066f",
+      "name": "Prioridad final",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE casos SET prio_llm = $2, categoria_llm = $3, motivo = $4, resumen = $5, prio_final = $6, categoria_final = $7, origen = $8, revisar = $9 WHERE id = $1 RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.prio_llm, $json.categoria_llm, $json.motivo, $json.resumen, $json.prio_final, $json.categoria_final, $json.origen, $json.revisar] }}",
+          "replaceEmptyStrings": true
+        }
+      },
+      "id": "89aad5ed-3266-45a4-9e4e-4959c42165c4",
+      "name": "Actualizar caso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1120,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM asignar_caso($1)",
+        "options": {
+          "queryReplacement": "={{ [$json.id] }}"
+        }
+      },
+      "id": "75571304-bd74-4b02-ad33-855c3c070872",
+      "name": "Asignar empleado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1344,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.prio_final }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "critico"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "critico"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.prio_final }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "alto"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "alto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.origen }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "sin_ia"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sin_ia"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "normal o bajo (fin)"
+        }
+      },
+      "id": "e1b93398-931f-4ea1-8c95-c8d754af4fa5",
+      "name": "Según prioridad final",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1552,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notificaciones (caso_id, empleado_id, tipo, mensaje) VALUES ($1, $2, 'critico', $3), ($1, NULL, 'critico', $4) RETURNING id, empleado_id, tipo",
+        "options": {
+          "queryReplacement": "={{ [$json.caso_id, $json.empleado_id, \"Caso #\" + $json.caso_id + \" CRÍTICO asignado a ti: \" + $(\"Prioridad final\").item.json.resumen, \"Caso #\" + $json.caso_id + \" CRÍTICO (\" + $json.categoria_final + \"), asignado a \" + $json.empleado_nombre] }}"
+        }
+      },
+      "id": "4ae8f71c-0762-4dea-bd76-2875e6d26037",
+      "name": "Notificar crítico",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1808,
+        128
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notificaciones (caso_id, empleado_id, tipo, mensaje) VALUES ($1, $2, 'alto', $3) RETURNING id, empleado_id, tipo",
+        "options": {
+          "queryReplacement": "={{ [$json.caso_id, $json.empleado_id, \"Caso #\" + $json.caso_id + \" de prioridad alta asignado a ti: \" + $(\"Prioridad final\").item.json.resumen] }}"
+        }
+      },
+      "id": "ee43acb7-c147-459d-9968-558326829156",
+      "name": "Notificar alto",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1808,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notificaciones (caso_id, empleado_id, tipo, mensaje) VALUES ($1, NULL, 'sistema', $2) RETURNING id, empleado_id, tipo",
+        "options": {
+          "queryReplacement": "={{ [$json.caso_id, \"caso #\" + $json.caso_id + \" sin clasificar, revisar a mano\"] }}"
+        }
+      },
+      "id": "2822272a-754e-467d-a84e-88f7431a0fb5",
+      "name": "Avisar caso sin clasificar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1808,
+        480
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "l0eNdBlHhUVcRFl3",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Kevin: triage con LLM local\nForm → guarda el caso → ejemplos corregidos → kevin-qwen (Ollama) → prioridad final → asigna empleado → notificaciones.\n\nSi el LLM falla o responde algo inválido: normal / otro / origen sin_ia / revisar = true, más un aviso de sistema.\n\nCredenciales: **Postgres Kevin** (host postgres-kevin, puerto 5432, base kevin, usuario postgres) y **Ollama account** (http://host.docker.internal:11434).",
+        "height": 260,
+        "width": 640,
+        "color": 7
+      },
+      "id": "de04e563-4f3c-412c-a932-b1680b940e96",
+      "name": "Sticky Note c98a3726",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -64
+      ]
+    },
+    {
+      "id": "b1a0c001-0000-4000-8000-000000000001",
+      "name": "Webhook triage",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        96
+      ],
+      "webhookId": "b1a0c001-0000-4000-8000-0000000000aa",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "triage",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a0c001-0000-4000-8000-000000000002",
+      "name": "Ticket a caso",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        112,
+        96
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "cliente",
+              "type": "string",
+              "value": "={{ $json.body.client || 'Sin nombre' }}"
+            },
+            {
+              "id": "a2",
+              "name": "correo",
+              "type": "string",
+              "value": "={{ $json.body.email || 'sin-correo@bortex.local' }}"
+            },
+            {
+              "id": "a3",
+              "name": "asunto",
+              "type": "string",
+              "value": "={{ String($json.body.message || '').slice(0, 80) }}"
+            },
+            {
+              "id": "a4",
+              "name": "descripcion",
+              "type": "string",
+              "value": "={{ $json.body.message || '' }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1a0c001-0000-4000-8000-000000000003",
+      "name": "Responder clasificación",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        720
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ caso_id: $json.id, prioridad: $json.prio_final, categoria: $json.categoria_final, origen: $json.origen, revisar: $json.revisar, motivo: $json.motivo }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Formulario de solicitud": {
+      "main": [
+        [
+          {
+            "node": "Insertar caso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insertar caso": {
+      "main": [
+        [
+          {
+            "node": "Correcciones recientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correcciones recientes": {
+      "main": [
+        [
+          {
+            "node": "Clasificar con LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar con LLM": {
+      "main": [
+        [
+          {
+            "node": "Prioridad final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama kevin-qwen": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Clasificar con LLM",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formato de clasificación": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Clasificar con LLM",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prioridad final": {
+      "main": [
+        [
+          {
+            "node": "Actualizar caso",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Responder clasificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar caso": {
+      "main": [
+        [
+          {
+            "node": "Asignar empleado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Asignar empleado": {
+      "main": [
+        [
+          {
+            "node": "Según prioridad final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Según prioridad final": {
+      "main": [
+        [
+          {
+            "node": "Notificar crítico",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notificar alto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar caso sin clasificar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook triage": {
+      "main": [
+        [
+          {
+            "node": "Ticket a caso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket a caso": {
+      "main": [
+        [
+          {
+            "node": "Insertar caso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate",
+    "errorWorkflow": "kevinErrores0001",
+    "executionTimeout": 60
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {},
+  "versionId": "5ee67bd3-e140-43ad-b6c6-78148ab72ab3",
+  "tags": []
+}

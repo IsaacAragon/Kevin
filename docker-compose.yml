@@ -1,0 +1,120 @@
+# Kevin: docker compose up -d --build
+services:
+  triage:
+    build: ./triage
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=America/Managua
+      - N8N_WEBHOOK=http://n8n:5678/webhook/triage
+    depends_on:
+      n8n-init: {condition: service_completed_successfully}
+    mem_limit: 384m
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.21
+    environment:
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_KEEP_ALIVE=10m
+    volumes:
+      - ollama_data:/root/.ollama
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2.0
+    restart: unless-stopped
+
+  ollama-init:
+    image: ollama/ollama:0.40.21
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - ./ollama/Modelfile:/Modelfile:ro
+    entrypoint: ["sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 1; done; ollama list | grep -q kevin-qwen || (ollama pull qwen3.5:2b-q4_K_M && ollama create kevin-qwen -f /Modelfile)"]
+    depends_on: [ollama]
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      - POSTGRES_DB=kevin
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kevin}
+      - TZ=America/Managua
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "kevin"]
+      interval: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+
+  n8n-init:
+    image: n8nio/n8n:3.5.6
+    user: node
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kevin}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        printf '[{"id":"l0eNdBlHhUVcRFl3","name":"Postgres account","type":"postgres","data":{"host":"postgres","port":5432,"database":"kevin","user":"postgres","password":"%s","ssl":"disable"}},{"id":"Gj8EV1dp50qvDIB4","name":"Ollama account","type":"ollamaApi","data":{"baseUrl":"http://ollama:11434"}}]' "$$POSTGRES_PASSWORD" > /tmp/creds.json
+        n8n import:credentials --input=/tmp/creds.json && rm /tmp/creds.json
+        n8n import:workflow --separate --input=/workflows
+        n8n publish:workflow --id=kevinErrores0001
+        n8n publish:workflow --id=dSOKuX5JBXjU0N2W
+    # n8n 3.x creates its encryption key on first server start; credentials can only be imported after that.
+    depends_on:
+      n8n: {condition: service_healthy}
+    restart: "no"
+
+  n8n:
+    image: n8nio/n8n:3.5.6
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_EDITOR_BASE_URL=http://localhost:5678
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=America/Managua
+      - TZ=America/Managua
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_SECURE_COOKIE=false
+      - EXECUTIONS_DATA_MAX_AGE=4
+      - EXECUTIONS_DATA_PRUNE_MAX_COUNT=200
+      - N8N_CONCURRENCY_PRODUCTION_LIMIT=5
+      - NODE_OPTIONS=--max-old-space-size=512
+    volumes:
+      - n8n_data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5678/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      retries: 30
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 1g
+    memswap_limit: 1g
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      - "8000:8000"
+    environment:
+      - PGHOST=postgres
+      - PGPORT=5432
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kevin}
+      - TZ=America/Managua
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
+  ollama_data:
+  postgres_data:
